@@ -35,7 +35,7 @@
     }
   },
   "bin": {
-    "blood-use-gpu": "./bin/blood-use-gpu.mjs"
+    "blood-use-gpu": "bin/blood-use-gpu.mjs"
   },
   "files": [
     "bin",

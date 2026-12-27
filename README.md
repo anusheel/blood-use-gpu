@@ -10,6 +10,7 @@ Drop-in Metal 4 GPU kernels (`"use gpu"`) and zero-malloc `PGO-Alloc` slabs for 
 ```bash
 npm install blood-use-gpu
 npx blood-use-gpu init
+npx blood-use-gpu profile --out src/pgo_alloc.blood
 ```
 
 1. Add one line to your `package.blood`:
@@ -19,7 +20,7 @@ deps: [
 ]
 ```
 
-2. Provide `use_gpu.Gpu` and call GPU kernels or zero-malloc slabs directly in `.blood` code:
+2. Provide `use_gpu.Gpu` and use your auto-generated zero-malloc slab pool directly in `.blood` code:
 ```blood
 provide { use_gpu.Gpu } {
     let objs: u64 = use_gpu.json_objects(buf)
@@ -27,10 +28,9 @@ provide { use_gpu.Gpu } {
     let xor64: u64 = use_gpu.float_xor(float_bytes)
 }
 
-// Zero-malloc fixed-slab pool (@budget(max_heap_allocs: 0) hot path)
-let slab: use_gpu.PgoSlab = use_gpu.PgoSlab.new(176u64, 256u64)
-let slot: u64 = slab.acquire()
-slab.release(slot)
+// Auto-generated zero-malloc slab pool (@budget(max_heap_allocs: 0) hot path)
+let pool: pgo_alloc.AppPgoPool = pgo_alloc.AppPgoPool.new()
+let slot: u64 = pool.acquire_for_bytes(160u64)
 ```
 
 3. Build with stock `blood 0.0.24`:

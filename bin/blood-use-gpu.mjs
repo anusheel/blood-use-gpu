@@ -21,11 +21,14 @@ async function main() {
     console.log("1. Add to your existing package.blood deps (no Blood fork needed):");
     console.log(`   ${res.depSnippet}`);
     console.log("");
-    console.log("2. Provide use_gpu.Gpu and call kernels or PgoSlab in your .blood file:");
-    console.log("   provide { use_gpu.Gpu } { let objs: u64 = use_gpu.json_objects(buf) }");
-    console.log("   let slab: use_gpu.PgoSlab = use_gpu.PgoSlab.new(176u64, 256u64)");
+    console.log("2. Auto-generate a tuned zero-malloc slab module for your app:");
+    console.log("   npx blood-use-gpu profile --out src/pgo_alloc.blood");
     console.log("");
-    console.log("3. Build with stock Blood 0.0.24:");
+    console.log("3. Call GPU kernels or your generated pool in .blood:");
+    console.log("   provide { use_gpu.Gpu } { let objs: u64 = use_gpu.json_objects(buf) }");
+    console.log("   let pool: pgo_alloc.AppPgoPool = pgo_alloc.AppPgoPool.new()");
+    console.log("");
+    console.log("4. Build with stock Blood 0.0.24:");
     console.log("   blood build --release --lto=thin");
     return;
   }

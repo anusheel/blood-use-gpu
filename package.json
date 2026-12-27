@@ -1,7 +1,7 @@
 {
   "name": "blood-use-gpu",
-  "version": "0.1.0",
-  "description": "Drop-in Metal 4 GPU kernels ('use gpu') and zero-malloc PGO-Alloc slabs for any Blood 0.0.24 project. 5-40x faster at 10x scale, no compiler fork required.",
+  "version": "0.2.0",
+  "description": "Drop-in Metal 4 GPU kernels, 128B Auto-SoA, MTLIOCommandQueue Flash-to-GPU DMA, zero-malloc PGO scratch slabs, and look-ahead for stock Blood 0.0.24.",
   "license": "MIT",
   "author": "Anusheel Bhushan",
   "homepage": "https://blood-use-gpu.vercel.app",
@@ -51,6 +51,7 @@
   },
   "scripts": {
     "bench": "node ./bin/blood-use-gpu.mjs bench",
-    "test": "node ./bin/blood-use-gpu.mjs bench --scale 1"
+    "bench:v2": "node ./bin/blood-use-gpu.mjs v2",
+    "test": "node ./bin/blood-use-gpu.mjs bench --scale 1 && node ./bin/blood-use-gpu.mjs v2 --rows 200000"
   }
 }

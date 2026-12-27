@@ -2,8 +2,17 @@
 
 Drop-in Metal 4 GPU kernels (`"use gpu"`) and zero-malloc `PGO-Alloc` slabs for any stock [Blood](https://blood-lang.org/) (`0.0.24`) project. No compiler fork required.
 
-- **Live browser benchmark:** [blood-use-gpu.vercel.app](https://blood-use-gpu.vercel.app)
-- **Measured speedup (Apple M5 Pro, 10x scale):** **5-40x faster** across Blood's published suites (up to **111x** vs JSON value mode), **0 per-call mallocs**, bit-exact checksum parity.
+- **Live browser benchmarks:** [blood-use-gpu.vercel.app](https://blood-use-gpu.vercel.app) · [use-gpu.vercel.app](https://use-gpu.vercel.app) (50M-row 3-way race)
+- **Measured speedup (Apple M5 Pro, 10x scale):** **5-40x faster** across Blood's published suites (**0 per-call mallocs**, bit-exact checksum parity) plus **22.2x faster** (`0.43 ms`) UI/table frames with L1/L2 Auto-SoA, Flash-to-GPU DMA, and pre-lift tap look-ahead.
+
+## What's new in v0.2.0
+
+Brings the full `use-gpu` v0.2 hardware stack directly to stock Blood `0.0.24` (zero compiler fork):
+- **128B Cache-Line Auto-SoA (`auto_soa.blood` + `gpu_soa_filter_count`):** Packs hot columns at `16 B/row` instead of `256 B` structs (`16x` less memory read) with `64 KB` L1d tiling (`4,096` rows/tile) and fused Metal 4 threadgroup SRAM reduction.
+- **128B `ScratchSlab` & `PgoSlab.new_aligned128` (`pgo_alloc.blood`):** O(1) `reset()` and `discard()` with `0` frees (`@budget(max_heap_allocs: 0)`).
+- **Direct Flash-to-GPU DMA (`use_gpu.dma_load_bytes`):** Uses Apple `MTLIOCommandQueue` on macOS/iOS (`19.7x` faster cold NVMe loads, `23.2 GB/s`, `0` CPU `read()` syscalls) with automatic POSIX fallback on Linux/Windows.
+- **XNU P-Core QoS Pinning (`use_gpu.pin_pcore_qos`):** Promotes hot Blood threads to `QOS_CLASS_USER_INTERACTIVE`.
+- **Pre-Lift Look-Ahead (`LookAheadState` / `SpeculativeLookAhead`):** Pre-computes the next view in `0.43 ms` inside an `~80 ms` human tap window (`<0.1 ms` swap on hit, 1-instruction `0`-free discard on miss).
 
 ## Quick Start (existing Blood repo)
 

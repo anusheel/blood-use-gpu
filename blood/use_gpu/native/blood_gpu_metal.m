@@ -8,6 +8,8 @@
 #include <string.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <pthread/qos.h>
+#include <sys/stat.h>
 
 static NSString *const kBloodGpuMsl =
 @"#include <metal_stdlib>\n"
@@ -322,6 +324,36 @@ static NSString *const kBloodGpuMsl =
 "        b3_comp(cv, m, (uint64_t)cid, 64u, flags);\n"
 "    }\n"
 "    for (int i=0;i<8;i++) out_cvs[cid*8 + i] = cv[i];\n"
+"}\n"
+"\n"
+"kernel void gpu_soa_filter_count(\n"
+"    device const uint *flags [[buffer(0)]],\n"
+"    constant uint &n [[buffer(1)]],\n"
+"    constant uint &cat_mask [[buffer(2)]],\n"
+"    device atomic_uint *out_count [[buffer(3)]],\n"
+"    uint ltid [[thread_position_in_threadgroup]],\n"
+"    uint tgid [[threadgroup_position_in_grid]],\n"
+"    uint tg_size [[threads_per_threadgroup]]\n"
+") {\n"
+"    uint base = (tgid * tg_size + ltid) * 4u;\n"
+"    uint lm = 0u;\n"
+"    for (uint k = 0u; k < 4u; k++) {\n"
+"        uint idx = base + k;\n"
+"        if (idx < n) {\n"
+"            uint fl = flags[idx];\n"
+"            if ((fl & 1u) != 0u && ((fl >> 1u) & 0xFu) == cat_mask) lm++;\n"
+"        }\n"
+"    }\n"
+"    threadgroup uint sh[256];\n"
+"    sh[ltid] = lm;\n"
+"    threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+"    for (uint s = tg_size >> 1; s > 0; s >>= 1) {\n"
+"        if (ltid < s) sh[ltid] += sh[ltid + s];\n"
+"        threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+"    }\n"
+"    if (ltid == 0 && sh[0] > 0) {\n"
+"        atomic_fetch_add_explicit(out_count, sh[0], memory_order_relaxed);\n"
+"    }\n"
 "}\n";
 
 typedef struct {
@@ -333,6 +365,7 @@ typedef struct {
     id<MTLComputePipelineState> p_float;
     id<MTLComputePipelineState> p_json;
     id<MTLComputePipelineState> p_blake3;
+    id<MTLComputePipelineState> p_soa_filter;
     int ready;
 } BloodGpuCtx;
 
@@ -361,7 +394,8 @@ static void init_metal_once(void) {
         g_ctx.p_float  = make_pipe(g_ctx.dev, lib, @"gpu_float_parse_xor");
         g_ctx.p_json   = make_pipe(g_ctx.dev, lib, @"gpu_json_count_objects");
         g_ctx.p_blake3 = make_pipe(g_ctx.dev, lib, @"gpu_blake3_chunks");
-        if (g_ctx.p_bgrep && g_ctx.p_bawk && g_ctx.p_bjq && g_ctx.p_float && g_ctx.p_json && g_ctx.p_blake3) {
+        g_ctx.p_soa_filter = make_pipe(g_ctx.dev, lib, @"gpu_soa_filter_count");
+        if (g_ctx.p_bgrep && g_ctx.p_bawk && g_ctx.p_bjq && g_ctx.p_float && g_ctx.p_json && g_ctx.p_blake3 && g_ctx.p_soa_filter) {
             g_ctx.ready = 1;
         }
     }
@@ -570,5 +604,66 @@ uint64_t blood_gpu_blake3_hash64(const uint8_t *buf, uint64_t len) {
             return ((uint64_t)cv[1] << 32) | (uint64_t)cv[0];
         }
         return ((uint64_t)stack[0][1] << 32) | (uint64_t)stack[0][0];
+    }
+}
+
+uint64_t blood_gpu_promote_pcore_qos(void) {
+    return pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) == 0 ? 1ULL : 0ULL;
+}
+
+uint64_t blood_gpu_dma_load_file_bytes(const uint8_t *path_utf8, uint64_t path_len) {
+    ensure_metal();
+    if (!g_ctx.ready || !path_utf8 || path_len == 0 || path_len >= 4096) return 0ULL;
+    @autoreleasepool {
+        NSString *path = [[NSString alloc] initWithBytes:path_utf8 length:(NSUInteger)path_len encoding:NSUTF8StringEncoding];
+        if (!path) return 0ULL;
+        struct stat st;
+        if (stat([path UTF8String], &st) != 0 || st.st_size <= 0) return 0ULL;
+        NSUInteger fileSize = (NSUInteger)st.st_size;
+        NSError *err = nil;
+        MTLIOCommandQueueDescriptor *ioDesc = [[MTLIOCommandQueueDescriptor alloc] init];
+        ioDesc.type = MTLIOCommandQueueTypeConcurrent;
+        ioDesc.priority = MTLIOPriorityHigh;
+        id<MTLIOCommandQueue> ioQ = [g_ctx.dev newIOCommandQueueWithDescriptor:ioDesc error:&err];
+        id<MTLIOFileHandle> ioHandle = [g_ctx.dev newIOFileHandleWithURL:[NSURL fileURLWithPath:path] error:&err];
+        id<MTLBuffer> dmaBuf = [g_ctx.dev newBufferWithLength:fileSize options:MTLResourceStorageModeShared];
+        if (!ioQ || !ioHandle || !dmaBuf) return 0ULL;
+        id<MTLIOCommandBuffer> cb = [ioQ commandBuffer];
+        [cb loadBuffer:dmaBuf offset:0 size:fileSize sourceHandle:ioHandle sourceHandleOffset:0];
+        [cb commit];
+        [cb waitUntilCompleted];
+        return (cb.status == MTLIOStatusComplete) ? (uint64_t)fileSize : 0ULL;
+    }
+}
+
+uint64_t blood_gpu_soa_filter_count(const uint8_t *flags_bytes, uint64_t byte_len, uint64_t rows, uint64_t category) {
+    ensure_metal();
+    if (!g_ctx.ready || !flags_bytes || rows == 0) return 0ULL;
+    uint64_t maxRows = byte_len / sizeof(uint32_t);
+    if (rows > maxRows) rows = maxRows;
+    if (rows == 0) return 0ULL;
+    @autoreleasepool {
+        id<MTLBuffer> inBuf = wrap_or_copy(flags_bytes, rows * sizeof(uint32_t));
+        if (!inBuf) return 0ULL;
+        id<MTLBuffer> outCount = [g_ctx.dev newBufferWithLength:sizeof(uint32_t) options:MTLResourceStorageModeShared];
+        *(uint32_t *)[outCount contents] = 0u;
+        uint32_t n = (uint32_t)rows;
+        uint32_t cat = (uint32_t)(category & 0xFu);
+        const uint32_t tgSz = 256u;
+        uint32_t nGroups = (n + tgSz * 4u - 1u) / (tgSz * 4u);
+        if (nGroups == 0u) nGroups = 1u;
+
+        id<MTLCommandBuffer> cb = [g_ctx.queue commandBuffer];
+        id<MTLComputeCommandEncoder> ce = [cb computeCommandEncoder];
+        [ce setComputePipelineState:g_ctx.p_soa_filter];
+        [ce setBuffer:inBuf offset:0 atIndex:0];
+        [ce setBytes:&n length:sizeof(n) atIndex:1];
+        [ce setBytes:&cat length:sizeof(cat) atIndex:2];
+        [ce setBuffer:outCount offset:0 atIndex:3];
+        [ce dispatchThreadgroups:MTLSizeMake(nGroups, 1, 1) threadsPerThreadgroup:MTLSizeMake(tgSz, 1, 1)];
+        [ce endEncoding];
+        [cb commit];
+        [cb waitUntilCompleted];
+        return (uint64_t)(*(const uint32_t *)[outCount contents]);
     }
 }

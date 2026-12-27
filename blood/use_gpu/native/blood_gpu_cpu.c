@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 uint64_t blood_gpu_available(void) { return 0ULL; }
 
@@ -118,4 +119,51 @@ uint64_t blood_gpu_float_parse_xor(const uint8_t *buf, uint64_t len) {
 uint64_t blood_gpu_blake3_hash64(const uint8_t *buf, uint64_t len) {
     (void)buf; (void)len;
     return 0ULL;
+}
+
+uint64_t blood_gpu_promote_pcore_qos(void) {
+    return 0ULL;
+}
+
+uint64_t blood_gpu_dma_load_file_bytes(const uint8_t *path_utf8, uint64_t path_len) {
+    if (!path_utf8 || path_len == 0 || path_len >= 4096) return 0ULL;
+    char path_buf[4096];
+    memcpy(path_buf, path_utf8, (size_t)path_len);
+    path_buf[path_len] = '\0';
+    FILE *fp = fopen(path_buf, "rb");
+    if (!fp) return 0ULL;
+    uint8_t chunk[65536];
+    uint64_t total = 0;
+    size_t n = 0;
+    while ((n = fread(chunk, 1, sizeof(chunk), fp)) > 0) {
+        total += (uint64_t)n;
+    }
+    fclose(fp);
+    return total;
+}
+
+uint64_t blood_gpu_soa_filter_count(const uint8_t *flags_bytes, uint64_t byte_len, uint64_t rows, uint64_t category) {
+    if (!flags_bytes || rows == 0) return 0ULL;
+    uint64_t max_rows = byte_len / sizeof(uint32_t);
+    if (rows > max_rows) rows = max_rows;
+    const uint32_t *flags = (const uint32_t *)flags_bytes;
+    const uint32_t target = (uint32_t)(category & 0xFULL);
+    const uint64_t TILE = 4096ULL; // 64 KB L1d hot working set
+    uint64_t matches = 0ULL;
+    for (uint64_t base = 0; base < rows; base += TILE) {
+        uint64_t end = base + TILE;
+        if (end > rows) end = rows;
+        for (uint64_t i = base; i < end; i++) {
+#if defined(__GNUC__) || defined(__clang__)
+            if ((i & 31ULL) == 0ULL && i + 128ULL < end) {
+                __builtin_prefetch(&flags[i + 128ULL], 0, 3);
+            }
+#endif
+            uint32_t fl = flags[i];
+            if ((fl & 1u) != 0u && ((fl >> 1) & 0xFu) == target) {
+                matches++;
+            }
+        }
+    }
+    return matches;
 }

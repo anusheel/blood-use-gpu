@@ -65,3 +65,116 @@ pub fn PgoSlab.offset(s: PgoSlab, slot: u64) -> u64 {
 pub fn PgoSlab.available(s: PgoSlab) -> u64 {
     s.free_top
 }
+
+/// Pre-allocates a slab with each slot rounded up to 128-byte Apple Silicon cache lines.
+pub fn PgoSlab.new_aligned128(slot_size: u64, capacity: u64) -> PgoSlab {
+    let aligned: u64 = ((slot_size + 127u64) / 128u64) * 128u64
+    PgoSlab.new(aligned, capacity)
+}
+
+/// 128-byte cache-line-aligned bump scratch slab with O(1) reset and O(1) miss discard (0 frees).
+pub struct ScratchSlab {
+    buf: Vec<u8>
+    capacity: u64
+    top: u64
+    alloc_count: u64
+    reset_count: u64
+    discard_count: u64
+}
+
+pub fn ScratchSlab.new(capacity_bytes: u64) -> ScratchSlab {
+    let cap: u64 = ((capacity_bytes + 127u64) / 128u64) * 128u64
+    let buf: Vec<u8> = Vec.with_capacity_u8(cap)
+    let i: u64 = 0u64
+    while i < cap {
+        buf.push(0u8)
+        i += 1u64
+    }
+    ScratchSlab {
+        buf: buf,
+        capacity: cap,
+        top: 0u64,
+        alloc_count: 0u64,
+        reset_count: 0u64,
+        discard_count: 0u64,
+    }
+}
+
+/// Reserves a 128B-aligned byte offset inside the scratch slab (`u64.MAX` on overflow).
+@budget(max_heap_allocs: 0)
+pub fn ScratchSlab.alloc(mut s: ScratchSlab, bytes: u64) -> u64 {
+    let aligned: u64 = ((bytes + 127u64) / 128u64) * 128u64
+    if s.top + aligned > s.capacity {
+        return 18446744073709551615u64
+    }
+    let off: u64 = s.top
+    s.top += aligned
+    s.alloc_count += 1u64
+    off
+}
+
+/// O(1) single-instruction frame reset (0 frees).
+@budget(max_heap_allocs: 0)
+pub fn ScratchSlab.reset(mut s: ScratchSlab) {
+    s.top = 0u64
+    s.reset_count += 1u64
+}
+
+/// O(1) speculative look-ahead miss discard (0 frees).
+@budget(max_heap_allocs: 0)
+pub fn ScratchSlab.discard(mut s: ScratchSlab) {
+    s.top = 0u64
+    s.discard_count += 1u64
+}
+
+/// Speculative touch/hover look-ahead tracker (pre-computes inside the ~80 ms tap window).
+pub struct LookAheadState {
+    warm_key: u64
+    has_warm: bool
+    hits: u64
+    misses: u64
+    discards: u64
+}
+
+pub fn LookAheadState.new() -> LookAheadState {
+    LookAheadState {
+        warm_key: 0u64,
+        has_warm: false,
+        hits: 0u64,
+        misses: 0u64,
+        discards: 0u64,
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn LookAheadState.mark_warm(mut st: LookAheadState, key: u64) {
+    if st.has_warm && st.warm_key != key {
+        st.discards += 1u64
+    }
+    st.warm_key = key
+    st.has_warm = true
+}
+
+/// Returns true on pre-computed hit (<0.1 ms swap), false on cold miss.
+@budget(max_heap_allocs: 0)
+pub fn LookAheadState.commit(mut st: LookAheadState, key: u64) -> bool {
+    if st.has_warm && st.warm_key == key {
+        st.has_warm = false
+        st.hits += 1u64
+        return true
+    }
+    if st.has_warm {
+        st.has_warm = false
+        st.discards += 1u64
+    }
+    st.misses += 1u64
+    false
+}
+
+@budget(max_heap_allocs: 0)
+pub fn LookAheadState.cancel(mut st: LookAheadState) {
+    if st.has_warm {
+        st.has_warm = false
+        st.discards += 1u64
+    }
+}

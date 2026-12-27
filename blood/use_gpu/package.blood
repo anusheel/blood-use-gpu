@@ -1,0 +1,23 @@
+/// `use_gpu`: drop-in Apple Metal 4 unified-memory compute kernels + zero-malloc PGO-Alloc
+/// for any stock Blood 0.0.24 project (no compiler fork required).
+Package {
+    name: "use_gpu"
+    src: "."
+    caps: []
+    ffi: .Some { value: Ffi {
+        symbols: ["blood_gpu_*"]
+        macos: Link {
+            c_sources: ["native/blood_gpu_metal.m"]
+            c_flags: ["-O3", "-fobjc-arc"]
+            frameworks: ["Foundation", "Metal"]
+        }
+        linux: Link {
+            c_sources: ["native/blood_gpu_cpu.c"]
+            c_flags: ["-O3"]
+        }
+        windows: Link {
+            c_sources: ["native/blood_gpu_cpu.c"]
+            c_flags: ["-O3"]
+        }
+    } }
+}

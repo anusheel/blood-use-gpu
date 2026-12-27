@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { initBloodProject, generatePgoAllocBlood, runWasmAllocatorBench, BENCHMARKS_M5_PRO } from "../src/index.mjs";
+
+const args = process.argv.slice(2);
+const cmd = args[0] || "help";
+
+function getFlag(name, fallback) {
+  const idx = args.indexOf(name);
+  return idx >= 0 && args[idx + 1] ? args[idx + 1] : fallback;
+}
+
+async function main() {
+  if (cmd === "init") {
+    const targetDir = args[1] && !args[1].startsWith("--") ? args[1] : process.cwd();
+    const subdir = getFlag("--dir", "pkg/use_gpu");
+    const res = initBloodProject(targetDir, { pkgSubdir: subdir });
+    console.log(`Installed drop-in Blood package to: ${res.installedDir}`);
+    console.log("");
+    console.log("1. Add to your existing package.blood deps (no Blood fork needed):");
+    console.log(`   ${res.depSnippet}`);
+    console.log("");
+    console.log("2. Provide use_gpu.Gpu and call kernels or PgoSlab in your .blood file:");
+    console.log("   provide { use_gpu.Gpu } { let objs: u64 = use_gpu.json_objects(buf) }");
+    console.log("   let slab: use_gpu.PgoSlab = use_gpu.PgoSlab.new(176u64, 256u64)");
+    console.log("");
+    console.log("3. Build with stock Blood 0.0.24:");
+    console.log("   blood build --release --lto=thin");
+    return;
+  }
+
+  if (cmd === "profile") {
+    const rawSizes = getFlag("--sizes", "96,176,304,640");
+    const sizes = rawSizes.split(",").map((s) => parseInt(s.trim(), 10)).filter((n) => Number.isFinite(n) && n > 0);
+    const cap = parseInt(getFlag("--cap", "256"), 10);
+    const ns = getFlag("--namespace", "pgo_alloc");
+    const outPath = getFlag("--out", "");
+    const code = generatePgoAllocBlood({ sizes, capacityPerClass: cap, namespaceName: ns });
+    if (outPath) {
+      fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+      fs.writeFileSync(path.resolve(outPath), code, "utf8");
+      console.log(`Wrote tuned PGO-Alloc slab module (${sizes.join(", ")}B) -> ${path.resolve(outPath)}`);
+    } else {
+      process.stdout.write(code);
+    }
+    return;
+  }
+
+  if (cmd === "bench") {
+    const scale = parseInt(getFlag("--scale", "10"), 10);
+    console.log(`Blood 0.0.24 Wasm32 Allocator vs. PGO-Alloc (${scale}x scale)`);
+    console.log("Real compiled blood_alloc_bench.wasm (freestanding.blood) vs. fixed PGO slabs\n");
+    const rows = await runWasmAllocatorBench({ scale });
+    console.log("Workload        | Ops       | Blood 0.0.24 | PGO-Alloc | Speedup | Mallocs");
+    console.log("----------------|-----------|--------------|-----------|---------|----------------");
+    for (const r of rows) {
+      console.log(
+        `${r.workload.padEnd(15)} | ${String(r.ops).padEnd(9)} | ${(r.stockMs.toFixed(2) + " ms").padEnd(12)} | ${(r.pgoMs.toFixed(2) + " ms").padEnd(9)} | ${(r.speedup.toFixed(2) + "x").padEnd(7)} | ${r.stockMallocs.toLocaleString()} -> 0`
+      );
+    }
+    console.log("\nApple M5 Pro 10x Native Metal 4 Reference (blood-use-gpu.vercel.app):");
+    for (const m of BENCHMARKS_M5_PRO.slice(0, 6)) {
+      console.log(`  ${m.suite.padEnd(12)} ${m.scale.padEnd(18)} ${m.stockMs} ms -> ${m.gpuMs} ms (${m.speedup}x)  [${m.parity}]`);
+    }
+    return;
+  }
+
+  console.log("blood-use-gpu - Drop-in Metal 4 GPU kernels + zero-malloc PGO-Alloc for stock Blood 0.0.24\n");
+  console.log("Usage:");
+  console.log("  npx blood-use-gpu init [repo-dir] [--dir pkg/use_gpu]   Drop use_gpu package into your Blood repo");
+  console.log("  npx blood-use-gpu profile [--sizes 96,176,304,640]      Emit custom zero-malloc pgo_alloc.blood");
+  console.log("  npx blood-use-gpu bench [--scale 10]                    Run live Blood 0.0.24 vs PGO-Alloc Wasm bench");
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

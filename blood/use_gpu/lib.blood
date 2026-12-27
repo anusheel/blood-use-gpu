@@ -1,0 +1,40 @@
+/// Drop-in `"use gpu"` FFI bindings for stock Blood 0.0.24 projects.
+/// On macOS, `blood build` automatically compiles `native/blood_gpu_metal.m` against Metal.
+/// On Linux/Windows, `blood build` links `native/blood_gpu_cpu.c` with exact output parity.
+namespace use_gpu
+
+pub extern service Gpu {
+    /// Returns 1 when Apple Metal GPU dispatch is active, 0 for portable CPU fallback.
+    fn available() -> u64 = "blood_gpu_available"
+
+    /// Counts JSON objects in a UTF-8 JSON buffer on GPU (bit-exact with Blood's DOM scanner).
+    fn json_count_objects(buf: [u8]) -> u64 = "blood_gpu_json_count_objects"
+
+    /// Runs `select(.active) | .score | add` over a JSON array buffer on GPU.
+    fn bjq_select_add(buf: [u8]) -> u64 = "blood_gpu_bjq_select_add"
+
+    /// Sums column 4 (cents as u64) across a TSV buffer on GPU (`bawk` equivalent).
+    fn bawk_tsv_sum_cents(buf: [u8]) -> u64 = "blood_gpu_bawk_tsv_sum_cents"
+
+    /// Counts lines matching `ERROR.*timeout_after_upstream` on GPU (`bgrep` equivalent).
+    fn bgrep_count(buf: [u8]) -> u64 = "blood_gpu_bgrep_count"
+
+    /// Parses newline-delimited decimal f64s with exact IEEE-754 rounding and returns XOR of bit patterns.
+    fn float_parse_xor(buf: [u8]) -> u64 = "blood_gpu_float_parse_xor"
+
+    /// Computes BLAKE3 parallel chunk checksum (first 64 bits LE) over `buf`.
+    fn blake3_hash64(buf: [u8]) -> u64 = "blood_gpu_blake3_hash64"
+}
+
+/// Returns true if native Metal GPU acceleration is active.
+pub fn is_gpu_active() -> bool needs { Gpu } {
+    Gpu.available() != 0u64
+}
+
+/// Convenience wrappers that keep call sites clean and allocation-free.
+pub fn json_objects(buf: [u8]) -> u64 needs { Gpu } { Gpu.json_count_objects(buf) }
+pub fn bjq_sum(buf: [u8]) -> u64 needs { Gpu } { Gpu.bjq_select_add(buf) }
+pub fn bawk_cents(buf: [u8]) -> u64 needs { Gpu } { Gpu.bawk_tsv_sum_cents(buf) }
+pub fn bgrep_hits(buf: [u8]) -> u64 needs { Gpu } { Gpu.bgrep_count(buf) }
+pub fn float_xor(buf: [u8]) -> u64 needs { Gpu } { Gpu.float_parse_xor(buf) }
+pub fn blake3_u64(buf: [u8]) -> u64 needs { Gpu } { Gpu.blake3_hash64(buf) }

@@ -79,7 +79,7 @@ async function main() {
   if (cmd === "v2") {
     const rows = parseInt(getFlag("--rows", "1000000"), 10);
     const res = runV2SoaBench({ rows });
-    console.log(`blood-use-gpu v0.2.0: L1/L2 Auto-SoA + PgoScratchSlab + Look-Ahead (${rows.toLocaleString()} rows)\n`);
+    console.log(`blood-use-gpu v0.3.0: L1/L2 Auto-SoA + PgoScratchSlab + Look-Ahead (${rows.toLocaleString()} rows)\n`);
     console.log(`  Live JS/SoA median:   ${res.medianMs} ms (0 mallocs, matches=${res.matches.toLocaleString()}, top=#${res.topId} score=${res.topScore})`);
     console.log(`  Look-Ahead hit swap:  ${res.lookAheadSwapMs} ms (hit=${res.lookAheadHit}, miss discards=${res.slabDiscards}, 0 frees)\n`);
     console.log("Apple M5 Pro 5-Layer Native Ablation (1M rows, 256 MB AoS -> 16 MB Auto-SoA):");
@@ -89,12 +89,15 @@ async function main() {
     return;
   }
 
-  console.log("blood-use-gpu v0.2.0 - Drop-in Metal 4 + L1/L2 Auto-SoA + Flash DMA + PGO-Alloc for stock Blood 0.0.24\n");
+  console.log("blood-use-gpu v0.3.0 - Drop-in Metal 4 / CUDA / Vulkan + L1/L2 Auto-SoA + Flash DMA + PGO-Alloc for stock Blood 0.0.24\n");
   console.log("Usage:");
-  console.log("  npx blood-use-gpu init [repo-dir] [--dir pkg/use_gpu]   Drop use_gpu package into your Blood repo");
+  console.log("  npx blood-use-gpu init [repo-dir] [--dir pkg/use_gpu]   Drop use_gpu package (Metal/CUDA/Vulkan/CPU) into your Blood repo");
   console.log("  npx blood-use-gpu profile [--sizes 128,256,384,640]     Emit 128B-aligned zero-malloc pgo_alloc.blood");
   console.log("  npx blood-use-gpu bench [--scale 10]                    Run live Blood 0.0.24 vs PGO-Alloc Wasm bench");
   console.log("  npx blood-use-gpu v2 [--rows 1000000]                   Run L1/L2 Auto-SoA + Look-Ahead bench");
+  console.log("\nLinux/Windows native GPU plugins (auto-loaded at runtime by blood_gpu_cpu.c):");
+  console.log("  cd pkg/use_gpu/native && make cuda      # Build libblood_gpu_cuda.so (NVIDIA CUDA, backend=2)");
+  console.log("  cd pkg/use_gpu/native && make vulkan    # Build libblood_gpu_vulkan.so (AMD/Intel/NVIDIA/Mobile Vulkan, backend=3)");
 }
 
 main().catch((err) => {

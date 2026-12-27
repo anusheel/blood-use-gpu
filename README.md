@@ -1,11 +1,22 @@
 # blood-use-gpu
 
-Drop-in Metal 4 GPU kernels (`"use gpu"`) and zero-malloc `PGO-Alloc` slabs for any stock [Blood](https://blood-lang.org/) (`0.0.24`) project. No compiler fork required.
+Drop-in **Metal 4, NVIDIA CUDA, and Vulkan Compute** GPU kernels (`"use gpu"`) plus zero-malloc `PGO-Alloc` slabs for any stock [Blood](https://blood-lang.org/) (`0.0.24`) project. No compiler fork required.
 
 - **Live browser benchmarks:** [blood-use-gpu.vercel.app](https://blood-use-gpu.vercel.app) · [use-gpu.vercel.app](https://use-gpu.vercel.app) (50M-row 3-way race)
 - **Measured speedup (Apple M5 Pro, 10x scale):** **5-40x faster** across Blood's published suites (**0 per-call mallocs**, bit-exact checksum parity) plus **22.2x faster** (`0.43 ms`) UI/table frames with L1/L2 Auto-SoA, Flash-to-GPU DMA, and pre-lift tap look-ahead.
 
-## What's new in v0.2.0
+## Hardware & Backend Matrix (v0.3.0)
+
+| Backend ID | Backend | OS | Hardware | Native Source | Flash-to-GPU DMA |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| `1` | **Apple Metal 4** | macOS, iOS | Apple Silicon (`M1`-`M5`, A-series) | `native/blood_gpu_metal.m` | `MTLIOCommandQueue` |
+| `2` | **NVIDIA CUDA** | Linux, Windows | NVIDIA GPUs (`sm_60+` through Blackwell) | `native/blood_gpu_cuda.cu` | Pinned `cudaHostAlloc` / GPUDirect Storage (`-DBLOOD_USE_GDS`) |
+| `3` | **Vulkan 1.2 Compute** | Linux, Windows, Android | NVIDIA, AMD RDNA, Intel Arc, Adreno, Mali | `native/blood_gpu_vulkan.c` + `.comp` | Coherent / staging transfer queue |
+| `0` | **C99 L1-Tiled CPU** | Linux, Windows, macOS | Any x86_64 / ARM64 CPU (automatic fallback) | `native/blood_gpu_cpu.c` | Buffered `fread()` |
+
+On macOS, `blood build` links `blood_gpu_metal.m` directly. On Linux and Windows, `blood build` links `blood_gpu_cpu.c` with zero SDK dependencies and auto-loads `libblood_gpu_cuda.so` (backend `2`) or `libblood_gpu_vulkan.so` (backend `3`) at runtime if built (`cd pkg/use_gpu/native && make cuda` or `make vulkan`), falling back cleanly to `64 KB` L1-tiled C99 CPU (`0`) when no GPU driver is present. Override with `BLOOD_GPU_BACKEND=cuda|vulkan|cpu` or `BLOOD_GPU_LIB=/path/to/lib.so`.
+
+## What's new in v0.2.0 / v0.3.0
 
 Brings the full `use-gpu` v0.2 hardware stack directly to stock Blood `0.0.24` (zero compiler fork):
 - **128B Cache-Line Auto-SoA (`auto_soa.blood` + `gpu_soa_filter_count`):** Packs hot columns at `16 B/row` instead of `256 B` structs (`16x` less memory read) with `64 KB` L1d tiling (`4,096` rows/tile) and fused Metal 4 threadgroup SRAM reduction.

@@ -1,4 +1,4 @@
-/// `use_gpu`: drop-in Apple Metal 4 unified-memory compute kernels + zero-malloc PGO-Alloc
+/// `use_gpu`: drop-in Metal 4 / CUDA / Vulkan Compute kernels + zero-malloc PGO-Alloc
 /// for any stock Blood 0.0.24 project (no compiler fork required).
 Package {
     name: "use_gpu"

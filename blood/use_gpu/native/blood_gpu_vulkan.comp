@@ -1,0 +1,51 @@
+#version 450
+// Cross-vendor Vulkan 1.2 Compute shader for Blood 0.0.24 (`use_gpu` Auto-SoA filter).
+// Compile to SPIR-V:
+//   glslc -O blood_gpu_vulkan.comp -o blood_gpu_vulkan.spv
+//   (or glslangValidator -V blood_gpu_vulkan.comp -o blood_gpu_vulkan.spv)
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, binding = 0) readonly buffer FlagsBuf {
+    uint flags[];
+};
+
+layout(std430, binding = 1) buffer OutCountBuf {
+    uint out_count;
+};
+
+layout(push_constant) uniform PushConstants {
+    uint n;
+    uint cat_mask;
+} pc;
+
+shared uint sh[256];
+
+void main() {
+    uint ltid = gl_LocalInvocationID.x;
+    uint base = (gl_WorkGroupID.x * 256u + ltid) * 4u;
+    uint lm = 0u;
+
+    for (uint k = 0u; k < 4u; k++) {
+        uint idx = base + k;
+        if (idx < pc.n) {
+            uint fl = flags[idx];
+            if ((fl & 1u) != 0u && ((fl >> 1u) & 0xFu) == pc.cat_mask) {
+                lm++;
+            }
+        }
+    }
+
+    sh[ltid] = lm;
+    barrier();
+
+    for (uint s = 128u; s > 0u; s >>= 1u) {
+        if (ltid < s) {
+            sh[ltid] += sh[ltid + s];
+        }
+        barrier();
+    }
+
+    if (ltid == 0u && sh[0] > 0u) {
+        atomicAdd(out_count, sh[0]);
+    }
+}

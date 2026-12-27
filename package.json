@@ -1,7 +1,7 @@
 {
   "name": "blood-use-gpu",
-  "version": "0.2.0",
-  "description": "Drop-in Metal 4 GPU kernels, 128B Auto-SoA, MTLIOCommandQueue Flash-to-GPU DMA, zero-malloc PGO scratch slabs, and look-ahead for stock Blood 0.0.24.",
+  "version": "0.3.0",
+  "description": "Drop-in Metal 4, NVIDIA CUDA, and Vulkan Compute GPU kernels, 128B Auto-SoA, Flash-to-GPU DMA, zero-malloc PGO scratch slabs, and look-ahead for stock Blood 0.0.24.",
   "license": "MIT",
   "author": "Anusheel Bhushan",
   "homepage": "https://blood-use-gpu.vercel.app",
@@ -18,6 +18,8 @@
     "use-gpu",
     "gpu",
     "metal",
+    "cuda",
+    "vulkan",
     "wasm",
     "pgo-alloc",
     "zero-malloc",

@@ -1,10 +1,12 @@
 /// Drop-in `"use gpu"` FFI bindings for stock Blood 0.0.24 projects.
-/// On macOS, `blood build` automatically compiles `native/blood_gpu_metal.m` against Metal.
-/// On Linux/Windows, `blood build` links `native/blood_gpu_cpu.c` with exact output parity.
+/// - macOS/iOS: `blood build` automatically compiles `native/blood_gpu_metal.m` against Apple Metal 4 (backend = 1).
+/// - Linux/Windows: `blood build` compiles `native/blood_gpu_cpu.c` with zero SDK dependencies and
+///   automatically loads `libblood_gpu_cuda.so` (NVIDIA CUDA, backend = 2) or `libblood_gpu_vulkan.so`
+///   (cross-vendor Vulkan Compute, backend = 3) at runtime, falling back to L1-tiled C99 CPU (backend = 0).
 namespace use_gpu
 
 pub extern service Gpu {
-    /// Returns 1 when Apple Metal GPU dispatch is active, 0 for portable CPU fallback.
+    /// Returns active GPU backend ID: 1 = Apple Metal 4, 2 = NVIDIA CUDA, 3 = Vulkan Compute, 0 = C99 CPU fallback.
     fn available() -> u64 = "blood_gpu_available"
 
     /// Counts JSON objects in a UTF-8 JSON buffer on GPU (bit-exact with Blood's DOM scanner).

@@ -46,9 +46,20 @@ export interface V2SoaBenchResult {
   slabDiscards: number;
 }
 
+export interface NativeBackendInfo {
+  id: number;
+  name: "metal" | "cuda" | "vulkan" | "cpu";
+  label: string;
+  os: string[];
+  hardware: string;
+  file: string;
+  dma: string;
+}
+
 export declare const PACKAGE_ROOT: string;
 export declare const BENCHMARKS_M5_PRO: BenchmarkRow[];
 export declare const V2_APPLE_SILICON_ABLATION: V2AblationRow[];
+export declare const NATIVE_BACKENDS: NativeBackendInfo[];
 export declare const CACHE_LINE_BYTES: number;
 export declare const L1_TILE_ROWS: number;
 

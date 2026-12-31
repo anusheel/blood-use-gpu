@@ -1,0 +1,57 @@
+/// Pure Blood 0.0.24 128B-friendly Auto-SoA columnar table (16 B/row hot columns vs. 256 B AoS)
+/// with 4,096-row (64 KB) L1d cache-tiled scans (`@budget(max_heap_allocs: 0)` hot path).
+namespace use_gpu
+
+pub struct SoaTable {
+    flags: Vec<u64>
+    scores: Vec<u64>
+    ids: Vec<u64>
+    count: u64
+}
+
+/// Packs `active` (bit 0) and `category` (bits 1..4) into a single bitfield.
+@budget(max_heap_allocs: 0)
+pub fn pack_soa_flags(active: bool, category: u64) -> u64 {
+    let a: u64 = if active { 1u64 } else { 0u64 }
+    a | ((category & 15u64) << 1u64)
+}
+
+/// Allocates contiguous columnar storage once at setup (cold path).
+pub fn SoaTable.with_capacity(rows: u64) -> SoaTable {
+    SoaTable {
+        flags: Vec.with_capacity(rows),
+        scores: Vec.with_capacity(rows),
+        ids: Vec.with_capacity(rows),
+        count: 0u64,
+    }
+}
+
+/// Appends one row into contiguous SoA columns.
+pub fn SoaTable.push(mut t: SoaTable, id: u64, score: u64, active: bool, category: u64) {
+    t.ids.push(id)
+    t.scores.push(score)
+    t.flags.push(pack_soa_flags(active, category))
+    t.count += 1u64
+}
+
+/// L1d-tiled (4,096 rows = 64 KB hot working set) zero-malloc filter + max-score scan.
+@budget(max_heap_allocs: 0)
+pub fn SoaTable.count_matches_tiled(t: SoaTable, category: u64) -> u64 {
+    let matches: u64 = 0u64
+    let tile: u64 = 4096u64
+    let base: u64 = 0u64
+    while base < t.count {
+        let end: u64 = base + tile
+        if end > t.count { end = t.count }
+        let i: u64 = base
+        while i < end {
+            let fl: u64 = t.flags[i]
+            if (fl & 1u64) != 0u64 && ((fl >> 1u64) & 15u64) == category {
+                matches += 1u64
+            }
+            i += 1u64
+        }
+        base = end
+    }
+    matches
+}

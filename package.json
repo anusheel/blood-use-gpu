@@ -1,0 +1,59 @@
+{
+  "name": "blood-use-gpu",
+  "version": "0.3.0",
+  "description": "Drop-in Metal 4, NVIDIA CUDA, and Vulkan Compute GPU kernels, 128B Auto-SoA, Flash-to-GPU DMA, zero-malloc PGO scratch slabs, and look-ahead for stock Blood 0.0.24.",
+  "license": "MIT",
+  "author": "Anusheel Bhushan",
+  "homepage": "https://blood-use-gpu.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anusheel/blood-use-gpu.git"
+  },
+  "bugs": {
+    "url": "https://github.com/anusheel/blood-use-gpu/issues"
+  },
+  "keywords": [
+    "blood",
+    "blood-lang",
+    "use-gpu",
+    "gpu",
+    "metal",
+    "cuda",
+    "vulkan",
+    "wasm",
+    "pgo-alloc",
+    "zero-malloc",
+    "allocator",
+    "benchmark"
+  ],
+  "type": "module",
+  "main": "./src/index.mjs",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.mjs",
+      "default": "./src/index.mjs"
+    }
+  },
+  "bin": {
+    "blood-use-gpu": "bin/blood-use-gpu.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "wasm",
+    "blood",
+    "README.md",
+    "BENCHMARKS.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "bench": "node ./bin/blood-use-gpu.mjs bench",
+    "bench:v2": "node ./bin/blood-use-gpu.mjs v2",
+    "test": "node ./bin/blood-use-gpu.mjs bench --scale 1 && node ./bin/blood-use-gpu.mjs v2 --rows 200000"
+  }
+}

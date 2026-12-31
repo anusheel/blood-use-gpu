@@ -1,0 +1,57 @@
+/// Drop-in `"use gpu"` FFI bindings for stock Blood 0.0.24 projects.
+/// - macOS/iOS: `blood build` automatically compiles `native/blood_gpu_metal.m` against Apple Metal 4 (backend = 1).
+/// - Linux/Windows: `blood build` compiles `native/blood_gpu_cpu.c` with zero SDK dependencies and
+///   automatically loads `libblood_gpu_cuda.so` (NVIDIA CUDA, backend = 2) or `libblood_gpu_vulkan.so`
+///   (cross-vendor Vulkan Compute, backend = 3) at runtime, falling back to L1-tiled C99 CPU (backend = 0).
+namespace use_gpu
+
+pub extern service Gpu {
+    /// Returns active GPU backend ID: 1 = Apple Metal 4, 2 = NVIDIA CUDA, 3 = Vulkan Compute, 0 = C99 CPU fallback.
+    fn available() -> u64 = "blood_gpu_available"
+
+    /// Counts JSON objects in a UTF-8 JSON buffer on GPU (bit-exact with Blood's DOM scanner).
+    fn json_count_objects(buf: [u8]) -> u64 = "blood_gpu_json_count_objects"
+
+    /// Runs `select(.active) | .score | add` over a JSON array buffer on GPU.
+    fn bjq_select_add(buf: [u8]) -> u64 = "blood_gpu_bjq_select_add"
+
+    /// Sums column 4 (cents as u64) across a TSV buffer on GPU (`bawk` equivalent).
+    fn bawk_tsv_sum_cents(buf: [u8]) -> u64 = "blood_gpu_bawk_tsv_sum_cents"
+
+    /// Counts lines matching `ERROR.*timeout_after_upstream` on GPU (`bgrep` equivalent).
+    fn bgrep_count(buf: [u8]) -> u64 = "blood_gpu_bgrep_count"
+
+    /// Parses newline-delimited decimal f64s with exact IEEE-754 rounding and returns XOR of bit patterns.
+    fn float_parse_xor(buf: [u8]) -> u64 = "blood_gpu_float_parse_xor"
+
+    /// Computes BLAKE3 parallel chunk checksum (first 64 bits LE) over `buf`.
+    fn blake3_hash64(buf: [u8]) -> u64 = "blood_gpu_blake3_hash64"
+
+    /// Promotes the current thread to XNU QOS_CLASS_USER_INTERACTIVE (Apple Silicon P-cores).
+    fn promote_pcore_qos() -> u64 = "blood_gpu_promote_pcore_qos"
+
+    /// Streams a file directly from NVMe flash to GPU unified memory via Apple MTLIOCommandQueue.
+    /// Returns bytes loaded (0 on error). Falls back to POSIX read() on Linux/Windows.
+    fn dma_load_file_bytes(path_utf8: [u8]) -> u64 = "blood_gpu_dma_load_file_bytes"
+
+    /// Runs fused Metal 4 threadgroup-SRAM filter over packed 32-bit Auto-SoA flags (4 elems/thread).
+    fn soa_filter_count(flags_bytes: [u8], rows: u64, category: u64) -> u64 = "blood_gpu_soa_filter_count"
+}
+
+/// Returns true if native Metal GPU acceleration is active.
+pub fn is_gpu_active() -> bool needs { Gpu } {
+    Gpu.available() != 0u64
+}
+
+/// Convenience wrappers that keep call sites clean and allocation-free.
+pub fn json_objects(buf: [u8]) -> u64 needs { Gpu } { Gpu.json_count_objects(buf) }
+pub fn bjq_sum(buf: [u8]) -> u64 needs { Gpu } { Gpu.bjq_select_add(buf) }
+pub fn bawk_cents(buf: [u8]) -> u64 needs { Gpu } { Gpu.bawk_tsv_sum_cents(buf) }
+pub fn bgrep_hits(buf: [u8]) -> u64 needs { Gpu } { Gpu.bgrep_count(buf) }
+pub fn float_xor(buf: [u8]) -> u64 needs { Gpu } { Gpu.float_parse_xor(buf) }
+pub fn blake3_u64(buf: [u8]) -> u64 needs { Gpu } { Gpu.blake3_hash64(buf) }
+pub fn pin_pcore_qos() -> u64 needs { Gpu } { Gpu.promote_pcore_qos() }
+pub fn dma_load_bytes(path_utf8: [u8]) -> u64 needs { Gpu } { Gpu.dma_load_file_bytes(path_utf8) }
+pub fn soa_matches(flags_bytes: [u8], rows: u64, category: u64) -> u64 needs { Gpu } {
+    Gpu.soa_filter_count(flags_bytes, rows, category)
+}
